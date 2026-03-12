@@ -1,25 +1,19 @@
 import { useState, useMemo } from "react";
-import { Slider } from "@/components/ui/slider";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   LineChart,
   Line,
   XAxis,
   YAxis,
   Tooltip,
-  Legend,
   ResponsiveContainer,
   CartesianGrid,
   ReferenceLine,
 } from "recharts";
 
-// ─── Constants ───────────────────────────────────────────────────────────────
+// ─── Constants ────────────────────────────────────────────────────────────────
 const YEARS = Array.from({ length: 11 }, (_, i) => 2010 + i);
 
-const BASELINE_2010 = {
+const BASELINE = {
   gdpGrowth: 1.9,
   debtToGDP: 76,
   govSpending: 47,
@@ -28,925 +22,608 @@ const BASELINE_2010 = {
   inflation: 3.3,
 };
 
-// Real BoE QE: ~£375bn by 2012, ~£445bn by 2013, totalled ~£895bn by 2020
-// Real Osborne austerity: ~£100bn cuts target over parliament
-const REAL_AUSTERITY_BILLIONS = 100;
-const REAL_QE_BILLIONS = 445;
+const REAL_AUSTERITY_BN = 100;
+const REAL_QE_BN = 445;
 
-const COLORS = {
+const C = {
   salmon: "#FFF1E5",
   ftBlue: "#0D6DB7",
   gold: "#C8A951",
   ink: "#1A1A1A",
-  inkLight: "#4A4A4A",
-  inkMuted: "#8A8A8A",
-  border: "#D4C4B0",
+  inkLight: "#3A3A3A",
+  inkMuted: "#7A7060",
+  border: "#D8C8B4",
   cardBg: "#FFFAF5",
   red: "#C0392B",
-  green: "#27AE60",
-  purple: "#8E44AD",
-  orange: "#E67E22",
+  green: "#217A4B",
+  purple: "#6B3FA0",
+  orange: "#C05A00",
 };
 
 // ─── Economic Model ───────────────────────────────────────────────────────────
 function computeEconomics(austeritySlider, qeSlider, isKeynesian) {
-  // Convert sliders to meaningful values
-  const austerityBn = (austeritySlider / 100) * REAL_AUSTERITY_BILLIONS;
-  const qeBn = (qeSlider / 100) * REAL_QE_BILLIONS;
+  const austerityBn = (austeritySlider / 100) * REAL_AUSTERITY_BN;
+  const qeBn = (qeSlider / 100) * REAL_QE_BN;
 
-  // Fiscal multiplier: Keynesian path uses higher multiplier (IMF revised upward post-GFC)
-  // Research: Blanchard & Leigh (2013) found multipliers of 0.9–1.7 in recession
+  // Fiscal multiplier revised upward by Blanchard & Leigh (2013)
   const fiscalMultiplier = isKeynesian ? 1.5 : 0.7;
-  const qeMultiplier = 0.3; // QE has weaker real economy effect, more asset-price channel
+  const qeMultiplier = 0.3;
 
-  // Austerity drag on GDP: each £10bn cut reduces GDP by multiplier effect
   const austerityGdpDrag = -(austerityBn / 1000) * fiscalMultiplier * 10;
-  // QE boost: asset purchases stimulate via portfolio rebalancing, lower yields
   const qeGdpBoost = (qeBn / 1000) * qeMultiplier * 2;
-  // Keynesian stimulus adds direct demand
   const keynesianBoost = isKeynesian ? 0.8 : 0;
 
-  const baseGrowth = BASELINE_2010.gdpGrowth;
-
-  // Year-by-year projections
-  let debtToGDP = BASELINE_2010.debtToGDP;
-  let govSpending = BASELINE_2010.govSpending;
-  let taxRevenue = BASELINE_2010.taxRevenue;
-  let unemployment = BASELINE_2010.unemployment;
-  let inflation = BASELINE_2010.inflation;
-
-  // Cumulative GDP level (index = 100 in 2010)
+  let debtToGDP = BASELINE.debtToGDP;
+  let govSpending = BASELINE.govSpending;
+  let taxRevenue = BASELINE.taxRevenue;
+  let unemployment = BASELINE.unemployment;
+  let inflation = BASELINE.inflation;
   let gdpLevel = 100;
 
   const series = [];
 
   for (let i = 0; i < YEARS.length; i++) {
     const year = YEARS[i];
-    const t = i; // years since 2010
+    const t = i;
 
-    // GDP growth calculation
-    // Austerity front-loaded in years 1-4, then gradual withdrawal
     const austerityProfile = t < 4 ? 1.0 : Math.max(0, 1 - (t - 4) * 0.2);
-    const qeProfile = t < 2 ? 0.3 : t < 6 ? 0.8 : 0.5; // QE builds then tapers
-
-    const annualAusterityEffect = austerityGdpDrag * austerityProfile * 0.4;
-    const annualQeEffect = qeGdpBoost * qeProfile * 0.4;
-    const trendGrowth = baseGrowth + keynesianBoost * 0.3;
-
-    // Supply-side: prolonged austerity damages long-run potential (hysteresis)
-    const hysteresisEffect = t > 3 ? -(austeritySlider / 100) * 0.15 * (t - 3) : 0;
-    // QE effectiveness diminishes at zero lower bound over time
+    const qeProfile = t < 2 ? 0.3 : t < 6 ? 0.8 : 0.5;
     const zeroLowerBoundFactor = t < 3 ? 0.6 : 1.0;
+    const hysteresisEffect = t > 3 ? -(austeritySlider / 100) * 0.15 * (t - 3) : 0;
+    const trendGrowth = BASELINE.gdpGrowth + keynesianBoost * 0.3;
 
     const gdpGrowth = Math.max(
       -2.5,
       Math.min(
         4.5,
         trendGrowth +
-          annualAusterityEffect +
-          annualQeEffect * zeroLowerBoundFactor +
-          hysteresisEffect +
-          (t === 0 ? 0 : Math.random() * 0 /* deterministic */)
+          austerityGdpDrag * austerityProfile * 0.4 +
+          qeGdpBoost * qeProfile * zeroLowerBoundFactor * 0.4 +
+          hysteresisEffect
       )
     );
 
-    gdpLevel = gdpLevel * (1 + gdpGrowth / 100);
+    gdpLevel *= 1 + gdpGrowth / 100;
 
-    // Gov spending: austerity reduces it, Keynesian keeps it higher
     const targetSpending = isKeynesian
-      ? BASELINE_2010.govSpending - (austeritySlider / 100) * 3 + keynesianBoost
-      : BASELINE_2010.govSpending - (austeritySlider / 100) * 8;
-    govSpending = govSpending + (targetSpending - govSpending) * 0.25;
+      ? BASELINE.govSpending - (austeritySlider / 100) * 3 + keynesianBoost
+      : BASELINE.govSpending - (austeritySlider / 100) * 8;
+    govSpending += (targetSpending - govSpending) * 0.25;
 
-    // Tax revenue: follows GDP growth + unemployment (automatic stabilisers)
-    const taxGrowthEffect = gdpGrowth * 0.4;
     taxRevenue = Math.max(
       30,
-      Math.min(
-        45,
-        taxRevenue + taxGrowthEffect * 0.15 - (austeritySlider / 100) * 0.05
-      )
+      Math.min(45, taxRevenue + gdpGrowth * 0.4 * 0.15 - (austeritySlider / 100) * 0.05)
     );
 
-    // Unemployment: Okun's law — 1% GDP below trend ≈ 0.5% more unemployment
-    const gdpGap = gdpGrowth - 2.0; // 2% = approx trend
-    const unemploymentChange = -gdpGap * 0.35 + (isKeynesian ? -0.1 : 0.05);
+    const gdpGap = gdpGrowth - 2.0;
     unemployment = Math.max(
       3.5,
-      Math.min(12, unemployment + unemploymentChange)
+      Math.min(12, unemployment - gdpGap * 0.35 + (isKeynesian ? -0.1 : 0.05))
     );
 
-    // Inflation: QE pushes up, austerity depresses demand, base effects
-    const demandInflationEffect = -(austeritySlider / 100) * 0.08 + (qeSlider / 100) * 0.06;
-    const inflationTrend = t < 2 ? 0.3 : t < 5 ? -0.1 : -0.2; // base rate normalisation
-    inflation = Math.max(
-      -0.5,
-      Math.min(6, inflation + demandInflationEffect + inflationTrend)
-    );
+    const demandInflation = -(austeritySlider / 100) * 0.08 + (qeSlider / 100) * 0.06;
+    const inflationTrend = t < 2 ? 0.3 : t < 5 ? -0.1 : -0.2;
+    inflation = Math.max(-0.5, Math.min(6, inflation + demandInflation + inflationTrend));
 
-    // Debt: deficit = spending - revenue; QE doesn't directly add to national debt
-    // but low growth does via automatic stabilisers
     const deficit = govSpending - taxRevenue;
-    const debtGrowthEffect = (deficit / 100) * 1.5 - gdpGrowth * 0.4;
-    debtToGDP = Math.max(40, debtToGDP + debtGrowthEffect);
+    debtToGDP = Math.max(40, debtToGDP + (deficit / 100) * 1.5 - gdpGrowth * 0.4);
 
     series.push({
       year,
-      gdpGrowth: parseFloat(gdpGrowth.toFixed(2)),
-      debtToGDP: parseFloat(debtToGDP.toFixed(1)),
-      govSpending: parseFloat(govSpending.toFixed(1)),
-      taxRevenue: parseFloat(taxRevenue.toFixed(1)),
-      unemployment: parseFloat(unemployment.toFixed(1)),
-      inflation: parseFloat(inflation.toFixed(2)),
-      gdpLevel: parseFloat(gdpLevel.toFixed(1)),
+      gdpGrowth: +gdpGrowth.toFixed(2),
+      debtToGDP: +debtToGDP.toFixed(1),
+      govSpending: +govSpending.toFixed(1),
+      taxRevenue: +taxRevenue.toFixed(1),
+      unemployment: +unemployment.toFixed(1),
+      inflation: +inflation.toFixed(2),
+      gdpLevel: +gdpLevel.toFixed(1),
     });
   }
-
   return series;
 }
 
-// ─── Policy Evaluation Text ────────────────────────────────────────────────
-function getPolicyEvaluation(austerity, qe, isKeynesian, finalData) {
-  const last = finalData[finalData.length - 1];
-  const first = finalData[0];
-  const avgGrowth =
-    finalData.reduce((s, d) => s + d.gdpGrowth, 0) / finalData.length;
-  const debtChange = last.debtToGDP - first.debtToGDP;
+// ─── Policy Evaluation ────────────────────────────────────────────────────────
+function getEvaluation(austerity, qe, isKeynesian, data) {
+  const last = data[data.length - 1];
+  const avg = data.reduce((s, d) => s + d.gdpGrowth, 0) / data.length;
+  const debtDelta = last.debtToGDP - BASELINE.debtToGDP;
 
-  let tone = "";
-  let context = "";
-  let verdict = "";
+  if (austerity > 70 && qe < 30)
+    return {
+      tone: "critical",
+      label: "HIGH RISK",
+      color: C.red,
+      context:
+        "This configuration closely mirrors Chancellor Osborne's initial austerity programme without sufficient monetary accommodation. The OBR's June 2010 Budget forecast proved overly optimistic; with fiscal multipliers estimated by the IMF at 0.9–1.7 during periods of liquidity trap (Blanchard & Leigh, 2013), aggressive front-loaded consolidation risks significant output losses and a self-defeating fiscal dynamic as tax receipts collapse.",
+      verdict: `At ${avg.toFixed(1)}% average annual growth, this path risks resembling Japan's lost decade. The debt-to-GDP ratio ${debtDelta > 0 ? "rises" : "falls"} by ${Math.abs(debtDelta).toFixed(0)} percentage points — a sobering indicator of the consolidation paradox, where spending cuts reduce the denominator (GDP) faster than the numerator (debt).`,
+    };
 
-  if (austerity > 70 && qe < 30) {
-    tone = "critical";
-    context = `This configuration closely mirrors Chancellor Osborne's initial austerity programme without sufficient monetary accommodation. The OBR's 2010 June Budget forecast projected cyclically-adjusted borrowing would fall to 1.1% of GDP by 2015–16 — an assumption that proved overly optimistic. With fiscal multipliers now estimated by the IMF at 0.9–1.7 during periods of liquidity trap (Blanchard & Leigh, 2013), aggressive front-loaded consolidation risks significant output losses. The model projects a prolonged output gap, suppressing tax receipts and creating a self-defeating fiscal dynamic.`;
-    verdict = `At ${avgGrowth.toFixed(1)}% average annual growth, the recovery path risks resembling Japan's lost decade. Bond yields may initially fall on "credibility" grounds, but a crowding-out of private investment through fiscal contraction may be insufficient to offset the demand withdrawal. The debt-to-GDP ratio ${debtChange > 0 ? "rises" : "falls"} by ${Math.abs(debtChange).toFixed(0)} percentage points — a sobering indicator of the consolidation paradox.`;
-  } else if (austerity > 70 && qe > 60) {
-    tone = "mixed";
-    context = `This configuration represents a variant of 2010–2013 UK policy: austere fiscal stance offset by aggressive monetary easing. The Bank of England's £375bn QE programme (2009–2012) was explicitly designed to compensate for the contractionary fiscal impulse. Transmission channels — portfolio rebalancing, lower gilt yields, credit easing — provide a partial offset, though at the cost of asset price inflation and growing inequality between capital-owners and wage-earners.`;
-    verdict = `The liquidity trap dynamic limits QE effectiveness: with Bank Rate floored near zero, the interest rate channel is largely inoperative. Asset purchases primarily inflate equity and property prices rather than stimulating broad economic activity. Average growth of ${avgGrowth.toFixed(1)}% represents a moderate recovery, but productivity growth — the key determinant of long-run living standards — remains structurally impaired by underinvestment during consolidation.`;
-  } else if (austerity < 30 && qe > 60) {
-    tone = "optimistic";
-    context = `A Keynesian-monetary synthesis: accommodative fiscal policy paired with substantial QE represents the prescription favoured by economists such as Delong, Summers, and Blanchard in the post-GFC literature. Automatic stabilisers are preserved, the output gap closes more rapidly, and the fiscal multiplier operates in the intended direction. Infrastructure investment at this stage would yield high social returns given suppressed financing costs.`;
-    verdict = `With average growth of ${avgGrowth.toFixed(1)}%, this path achieves faster debt stabilisation through the growth channel — consistent with Keynes' observation that "the boom, not the slump, is the right time for austerity at the Treasury." Debt dynamics are ${debtChange < 10 ? "manageable" : "elevated"}, but the nominal anchor provided by QE helps contain inflation expectations while supporting demand.`;
-  } else if (!isKeynesian && austerity < 40 && qe < 40) {
-    tone = "cautious";
-    context = `Moderate consolidation without significant monetary support represents a cautious middle path. Fiscal headroom is preserved while avoiding the most acute demand withdrawal effects. However, without monetary accommodation, the private sector deleveraging dynamic — post-GFC, households and corporates were simultaneously reducing debt — creates a fallacy-of-composition drag on aggregate demand that government policy insufficiently offsets.`;
-    verdict = `The structural deficit persists at this pace of consolidation. Rating agencies and gilts markets may grow impatient, particularly if external headwinds — eurozone sovereign debt crisis, emerging market slowdowns — materialise. Average growth of ${avgGrowth.toFixed(1)}% remains below the pre-crisis trend of ~2.5%, implying a permanent income loss for households.`;
-  } else if (isKeynesian && austerity < 40) {
-    tone = "positive";
-    context = `The Keynesian stimulus path prioritises demand management and automatic stabilisers. Government as spender-of-last-resort during private sector deleveraging is consistent with the original Keynesian prescription and the post-GFC heterodox consensus. Public investment multipliers during periods of high unemployment and monetary accommodation (zero lower bound) are estimated at 1.5–2.0x, substantially exceeding the Treasury's orthodox assumptions.`;
-    verdict = `By accepting higher near-term borrowing, this path generates stronger growth and employment outcomes, which in turn boost tax receipts and reduce the structural deficit more rapidly — the "expansionary fiscal expansion" thesis. At ${avgGrowth.toFixed(1)}% average growth, the economy closes the output gap faster. Long-run debt sustainability improves through the denominator effect of stronger nominal GDP growth.`;
-  } else {
-    tone = "neutral";
-    context = `This configuration represents a balanced approach to post-crisis fiscal and monetary management. The tension between fiscal credibility — essential for maintaining low gilt yields and avoiding a sovereign debt spiral — and demand management remains the central challenge. The OBR's remit to independently certify fiscal projections provides institutional credibility, but cannot substitute for the underlying macroeconomic trade-offs.`;
-    verdict = `With ${avgGrowth.toFixed(1)}% average growth and debt-to-GDP ${debtChange > 0 ? "rising" : "falling"} by ${Math.abs(debtChange).toFixed(0)} percentage points over the decade, the policy mix delivers moderate outcomes. The key uncertainty remains the fiscal multiplier: if higher than assumed, consolidation has been too aggressive; if lower, it has been appropriately calibrated.`;
-  }
+  if (austerity > 70 && qe > 60)
+    return {
+      tone: "mixed",
+      label: "TRADE-OFFS",
+      color: C.orange,
+      context:
+        "This configuration mirrors 2010–2013 UK policy: austere fiscal stance offset by aggressive monetary easing. The Bank of England's £375bn QE programme was explicitly designed to compensate for the contractionary fiscal impulse. Transmission channels — portfolio rebalancing, lower gilt yields, credit easing — provide partial offset, at the cost of asset price inflation and growing wealth inequality.",
+      verdict: `The liquidity trap dynamic limits QE effectiveness near the zero lower bound. Asset purchases primarily inflate equity and property prices. Average growth of ${avg.toFixed(1)}% represents a moderate recovery, but productivity growth — the key determinant of long-run living standards — remains structurally impaired by underinvestment during consolidation.`,
+    };
 
-  return { tone, context, verdict };
-}
+  if (austerity < 30 && qe > 60)
+    return {
+      tone: "optimistic",
+      label: "CONSTRUCTIVE",
+      color: C.green,
+      context:
+        "A Keynesian-monetary synthesis: accommodative fiscal policy paired with substantial QE represents the prescription favoured by Delong, Summers, and Blanchard in post-GFC literature. Automatic stabilisers are preserved, the output gap closes more rapidly, and the fiscal multiplier operates in the intended direction. Infrastructure investment at this stage yields high social returns given suppressed financing costs.",
+      verdict: `With average growth of ${avg.toFixed(1)}%, this path achieves faster debt stabilisation through the growth channel — consistent with Keynes: 'the boom, not the slump, is the right time for austerity at the Treasury.' Debt dynamics are ${debtDelta < 10 ? "manageable" : "elevated"} but the nominal anchor provided by QE helps contain inflation expectations.`,
+    };
 
-// ─── Consequences Logic ────────────────────────────────────────────────────
-function getConsequences(austerity, qe, isKeynesian, finalData) {
-  const last = finalData[finalData.length - 1];
-  const consequences = [];
-
-  if (austerity > 60)
-    consequences.push({
-      icon: "⚕️",
-      label: "NHS & public service funding pressures",
-      detail:
-        "Prolonged spending constraint squeezes real-terms per-capita NHS budgets, generating waiting list growth and reduced social care provision.",
-      severity: "high",
-    });
-
-  if (austerity > 50 && qe < 40)
-    consequences.push({
-      icon: "📉",
-      label: "Productivity gap vs G7 peers widens",
-      detail:
-        "Public investment cuts reduce the capital stock available to private sector firms; human capital depreciates through long-term unemployment scarring.",
-      severity: "high",
-    });
-
-  if (qe > 60)
-    consequences.push({
-      icon: "🏠",
-      label: "Asset price inflation — property & equities",
-      detail:
-        "Portfolio rebalancing from QE disproportionately benefits asset-holders; house price growth accelerates, worsening affordability for first-time buyers.",
-      severity: "medium",
-    });
-
-  if (austerity > 70)
-    consequences.push({
-      icon: "🗺️",
-      label: "Regional inequality divergence accelerates",
-      detail:
-        "Public sector employment concentration outside London means austerity hits Northern, Welsh, and Midlands regions harder — structural imbalance deepens.",
-      severity: "high",
-    });
-
-  if (last.debtToGDP > 100)
-    consequences.push({
-      icon: "📊",
-      label: "Risk of sovereign debt downgrade",
-      detail:
-        "Debt-to-GDP above 100% raises questions about fiscal sustainability; credit agencies may revise outlook, increasing gilts yields and debt servicing costs.",
-      severity: "high",
-    });
-
-  if (last.inflation > 4)
-    consequences.push({
-      icon: "💵",
-      label: "Inflation overshoot — real wage erosion",
-      detail:
-        "Above-target inflation (>4%) erodes purchasing power, particularly for lower-income households with higher consumption-to-income ratios.",
-      severity: "medium",
-    });
-
-  if (last.unemployment > 9)
-    consequences.push({
-      icon: "👷",
-      label: "Structural unemployment & hysteresis",
-      detail:
-        "Prolonged unemployment generates skill atrophy and labour market detachment — temporary cyclical unemployment becomes permanent structural unemployment.",
-      severity: "high",
-    });
-
-  if (isKeynesian && austerity < 30)
-    consequences.push({
-      icon: "🔧",
-      label: "Infrastructure investment dividend",
-      detail:
-        "Countercyclical public investment in transport, energy, and digital infrastructure captures high social returns and crowds in private capital.",
-      severity: "positive",
-    });
-
-  if (qe > 50 && last.inflation < 2)
-    consequences.push({
-      icon: "🔄",
-      label: "Deflation risk contained by monetary accommodation",
-      detail:
-        "QE successfully prevents deflationary spiral; anchored inflation expectations support nominal demand recovery and reduce real debt burden.",
-      severity: "positive",
-    });
+  if (isKeynesian && austerity < 40)
+    return {
+      tone: "positive",
+      label: "FAVOURABLE",
+      color: C.green,
+      context:
+        "The Keynesian stimulus path prioritises demand management and automatic stabilisers. Government as spender-of-last-resort during private sector deleveraging is consistent with the original Keynesian prescription. Public investment multipliers at the zero lower bound are estimated at 1.5–2.0x, substantially exceeding the Treasury's orthodox assumptions in the pre-crisis period.",
+      verdict: `By accepting higher near-term borrowing, this path generates stronger growth and employment, which in turn boosts tax receipts and reduces the structural deficit more rapidly — the 'expansionary fiscal expansion' thesis. At ${avg.toFixed(1)}% average growth, the economy closes the output gap faster. Long-run debt sustainability improves through the denominator effect.`,
+    };
 
   if (austerity < 30 && !isKeynesian)
-    consequences.push({
-      icon: "💳",
-      label: "Fiscal credibility risk — potential gilt yield spike",
-      detail:
-        "Without credible medium-term consolidation plan, bond markets may demand premium; rising debt servicing costs could crowd out productive spending.",
-      severity: "medium",
-    });
+    return {
+      tone: "cautious",
+      label: "VIGILANT",
+      color: C.orange,
+      context:
+        "Moderate consolidation without significant monetary support is a cautious middle path. Without monetary accommodation, the private sector deleveraging dynamic — post-GFC, households and corporates simultaneously reducing debt — creates a fallacy-of-composition drag on aggregate demand that government policy insufficiently offsets.",
+      verdict: `The structural deficit persists at this pace of consolidation. Rating agencies and gilt markets may grow impatient, particularly if external headwinds materialise — eurozone sovereign debt crisis, emerging market slowdowns. Average growth of ${avg.toFixed(1)}% implies a permanent income loss for households relative to the pre-crisis trend of ~2.5%.`,
+    };
 
-  return consequences.slice(0, 6);
+  return {
+    tone: "neutral",
+    label: "BALANCED",
+    color: C.inkMuted,
+    context:
+      "This configuration represents a balanced approach to post-crisis fiscal and monetary management. The tension between fiscal credibility — essential for maintaining low gilt yields and avoiding a sovereign debt spiral — and demand management remains the central challenge. The OBR's independent remit provides institutional credibility but cannot substitute for the underlying macroeconomic trade-offs.",
+    verdict: `With ${avg.toFixed(1)}% average growth and debt-to-GDP ${debtDelta > 0 ? "rising" : "falling"} by ${Math.abs(debtDelta).toFixed(0)} percentage points over the decade, the policy mix delivers moderate outcomes. The key uncertainty remains the fiscal multiplier: if higher than assumed, consolidation has been too aggressive; if lower, it has been appropriately calibrated.`,
+  };
 }
 
-// ─── Custom Tooltip ─────────────────────────────────────────────────────────
-const CustomTooltip = ({ active, payload, label }) => {
-  if (!active || !payload || !payload.length) return null;
+// ─── Consequences ─────────────────────────────────────────────────────────────
+function getConsequences(austerity, qe, isKeynesian, data) {
+  const last = data[data.length - 1];
+  const items = [];
+
+  if (austerity > 60)
+    items.push({ icon: "⚕️", label: "NHS & public service funding pressures", severity: "high", detail: "Prolonged spending constraint squeezes real-terms per-capita NHS budgets, generating waiting list growth and reduced social care provision." });
+  if (austerity > 50 && qe < 40)
+    items.push({ icon: "📉", label: "Productivity gap vs G7 peers widens", severity: "high", detail: "Public investment cuts reduce the capital stock available to private firms; human capital depreciates through long-term unemployment scarring." });
+  if (qe > 60)
+    items.push({ icon: "🏠", label: "Asset price inflation — property & equities", severity: "medium", detail: "Portfolio rebalancing from QE disproportionately benefits asset-holders; house price growth accelerates, worsening affordability for first-time buyers." });
+  if (austerity > 70)
+    items.push({ icon: "🗺️", label: "Regional inequality divergence accelerates", severity: "high", detail: "Public sector employment concentration outside London means austerity hits Northern, Welsh, and Midlands regions hardest — structural imbalance deepens." });
+  if (last.debtToGDP > 100)
+    items.push({ icon: "📊", label: "Risk of sovereign debt downgrade", severity: "high", detail: "Debt-to-GDP above 100% raises sustainability questions; credit agencies may revise outlook, increasing gilt yields and debt servicing costs." });
+  if (last.inflation > 4)
+    items.push({ icon: "💵", label: "Inflation overshoot — real wage erosion", severity: "medium", detail: "Above-target inflation (>4%) erodes purchasing power, particularly for lower-income households with higher consumption-to-income ratios." });
+  if (last.unemployment > 9)
+    items.push({ icon: "👷", label: "Structural unemployment & hysteresis", severity: "high", detail: "Prolonged unemployment generates skill atrophy and labour market detachment — temporary cyclical unemployment becomes permanent structural unemployment." });
+  if (isKeynesian && austerity < 30)
+    items.push({ icon: "🔧", label: "Infrastructure investment dividend", severity: "positive", detail: "Countercyclical public investment in transport, energy, and digital infrastructure captures high social returns and crowds in private capital." });
+  if (qe > 50 && last.inflation < 2)
+    items.push({ icon: "🔄", label: "Deflation risk contained by monetary easing", severity: "positive", detail: "QE successfully prevents deflationary spiral; anchored inflation expectations support nominal demand recovery and reduce real debt burden." });
+  if (austerity < 25 && !isKeynesian)
+    items.push({ icon: "💳", label: "Fiscal credibility risk — potential gilt yield spike", severity: "medium", detail: "Without credible medium-term consolidation plan, bond markets may demand a premium; rising debt servicing costs could crowd out productive spending." });
+
+  return items.slice(0, 6);
+}
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
+const Mono = ({ children, style }) => (
+  <span style={{ fontFamily: "'IBM Plex Mono', monospace", ...style }}>{children}</span>
+);
+
+const Serif = ({ children, style, as: Tag = "p" }) => (
+  <Tag style={{ fontFamily: "'Playfair Display', serif", ...style }}>{children}</Tag>
+);
+
+function CustomSlider({ value, onChange, accentColor = C.ftBlue }) {
   return (
-    <div
-      style={{
-        background: COLORS.cardBg,
-        border: `1px solid ${COLORS.border}`,
-        padding: "12px 16px",
-        fontFamily: "'IBM Plex Mono', monospace",
-        fontSize: 11,
-        boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-      }}
-    >
-      <p style={{ fontWeight: 700, marginBottom: 6, color: COLORS.ink, fontFamily: "'Playfair Display', serif", fontSize: 13 }}>
-        {label}
+    <div style={{ position: "relative", height: 20, display: "flex", alignItems: "center" }}>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{
+          WebkitAppearance: "none",
+          appearance: "none",
+          width: "100%",
+          height: 4,
+          borderRadius: 2,
+          outline: "none",
+          cursor: "pointer",
+          background: `linear-gradient(to right, ${accentColor} 0%, ${accentColor} ${value}%, ${C.border} ${value}%, ${C.border} 100%)`,
+        }}
+      />
+      <style>{`
+        input[type=range]::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          background: ${accentColor};
+          cursor: pointer;
+          border: 2px solid white;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+        }
+        input[type=range]::-moz-range-thumb {
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          background: ${accentColor};
+          cursor: pointer;
+          border: 2px solid white;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function ToggleSwitch({ checked, onChange, id }) {
+  return (
+    <label htmlFor={id} style={{ display: "inline-block", cursor: "pointer", position: "relative", width: 40, height: 22, flexShrink: 0 }}>
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        style={{ opacity: 0, width: 0, height: 0, position: "absolute" }}
+      />
+      <span style={{
+        position: "absolute", inset: 0,
+        background: checked ? C.green : C.border,
+        borderRadius: 11,
+        transition: "background 0.2s",
+      }} />
+      <span style={{
+        position: "absolute",
+        top: 3, left: checked ? 21 : 3,
+        width: 16, height: 16,
+        background: "white",
+        borderRadius: "50%",
+        transition: "left 0.2s",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+      }} />
+    </label>
+  );
+}
+
+function Card({ children, style }) {
+  return (
+    <div style={{ background: C.cardBg, border: `1px solid ${C.border}`, borderRadius: 4, ...style }}>
+      {children}
+    </div>
+  );
+}
+
+function MetricCard({ icon, label, value, unit, delta, baseline }) {
+  const isNeutral = delta === undefined;
+  const isGood = label.includes("GDP") || label.includes("Tax") ? delta > 0 : delta < 0;
+  const deltaColor = isNeutral ? C.inkMuted : isGood ? C.green : C.red;
+  const sign = delta > 0 ? "+" : "";
+
+  return (
+    <Card style={{ padding: "14px 16px" }}>
+      <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 5 }}>
+        {icon} {label}
       </p>
-      {payload.map((entry) => (
-        <p key={entry.dataKey} style={{ color: entry.color, margin: "2px 0" }}>
-          {entry.name}: {entry.value}
-          {entry.dataKey === "gdpGrowth" || entry.dataKey === "inflation" ? "%" : "%"}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 4 }}>
+        <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 26, fontWeight: 700, color: C.ink, lineHeight: 1 }}>
+          {value}<span style={{ fontSize: 13, fontWeight: 400, color: C.inkMuted }}>{unit}</span>
         </p>
+        {delta !== undefined && (
+          <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: deltaColor, background: `${deltaColor}15`, padding: "2px 7px", borderRadius: 2, border: `1px solid ${deltaColor}25` }}>
+            {sign}{Math.abs(delta).toFixed(1)}{unit}
+          </span>
+        )}
+      </div>
+      {baseline && (
+        <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, marginTop: 4 }}>{baseline}</p>
+      )}
+    </Card>
+  );
+}
+
+const CustomTooltip = ({ active, payload, label }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{ background: C.cardBg, border: `1px solid ${C.border}`, padding: "10px 14px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, boxShadow: "0 2px 10px rgba(0,0,0,0.12)" }}>
+      <p style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, marginBottom: 6, color: C.ink, fontSize: 13 }}>{label}</p>
+      {payload.map((e) => (
+        <p key={e.dataKey} style={{ color: e.color, margin: "2px 0" }}>{e.name}: {e.value}%</p>
       ))}
     </div>
   );
 };
 
-// ─── Metric Card ─────────────────────────────────────────────────────────────
-const MetricCard = ({ icon, label, value, unit, delta, context }) => {
-  const deltaColor = delta > 0 ? COLORS.red : COLORS.green;
-  const deltaSign = delta > 0 ? "+" : "";
-
-  return (
-    <Card
-      style={{
-        background: COLORS.cardBg,
-        border: `1px solid ${COLORS.border}`,
-        borderRadius: 4,
-        overflow: "hidden",
-      }}
-    >
-      <CardContent style={{ padding: "16px 18px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div>
-            <p
-              style={{
-                fontFamily: "'Playfair Display', serif",
-                fontSize: 11,
-                color: COLORS.inkMuted,
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-                marginBottom: 4,
-              }}
-            >
-              {icon} {label}
-            </p>
-            <p
-              style={{
-                fontFamily: "'IBM Plex Mono', monospace",
-                fontSize: 28,
-                fontWeight: 700,
-                color: COLORS.ink,
-                lineHeight: 1.1,
-              }}
-            >
-              {value}
-              <span style={{ fontSize: 14, fontWeight: 400, color: COLORS.inkMuted }}>
-                {unit}
-              </span>
-            </p>
-          </div>
-          {delta !== undefined && (
-            <span
-              style={{
-                fontFamily: "'IBM Plex Mono', monospace",
-                fontSize: 11,
-                color: deltaColor,
-                background: `${deltaColor}15`,
-                padding: "2px 6px",
-                borderRadius: 2,
-                border: `1px solid ${deltaColor}30`,
-              }}
-            >
-              {deltaSign}{delta > 0 ? delta.toFixed(1) : Math.abs(delta).toFixed(1)}
-              {unit} vs 2010
-            </span>
-          )}
-        </div>
-        {context && (
-          <p
-            style={{
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontSize: 10,
-              color: COLORS.inkMuted,
-              marginTop: 6,
-              lineHeight: 1.5,
-            }}
-          >
-            {context}
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-};
-
-// ─── Chart Section ────────────────────────────────────────────────────────────
-const CHART_LINES = [
-  { key: "gdpGrowth", name: "GDP Growth (%)", color: COLORS.ftBlue, yAxis: "left" },
-  { key: "unemployment", name: "Unemployment (%)", color: COLORS.red, yAxis: "left" },
-  { key: "inflation", name: "Inflation (%)", color: COLORS.gold, yAxis: "left" },
-  { key: "debtToGDP", name: "Debt/GDP (%)", color: COLORS.purple, yAxis: "right" },
-  { key: "govSpending", name: "Gov. Spending (%GDP)", color: COLORS.green, yAxis: "right" },
+// ─── Chart line config ─────────────────────────────────────────────────────────
+const LINES = [
+  { key: "gdpGrowth",   name: "GDP Growth",   color: C.ftBlue,  axis: "L" },
+  { key: "unemployment",name: "Unemployment", color: C.red,     axis: "L" },
+  { key: "inflation",   name: "Inflation",    color: C.gold,    axis: "L" },
+  { key: "debtToGDP",   name: "Debt/GDP",     color: C.purple,  axis: "R" },
+  { key: "govSpending", name: "Gov. Spending",color: C.green,   axis: "R" },
 ];
 
-// ─── Main App ─────────────────────────────────────────────────────────────────
+// ─── Main ─────────────────────────────────────────────────────────────────────
 export default function UKPolicySimulator() {
-  const [austerity, setAusterity] = useState(75); // Default: ~Osborne level
-  const [qe, setQe] = useState(65); // Default: ~BoE actual
+  const [austerity, setAusterity] = useState(75);
+  const [qe, setQe] = useState(65);
   const [isKeynesian, setIsKeynesian] = useState(false);
-  const [activeLines, setActiveLines] = useState(
-    new Set(["gdpGrowth", "unemployment", "inflation", "debtToGDP"])
-  );
+  const [activeLines, setActiveLines] = useState(new Set(["gdpGrowth", "unemployment", "inflation", "debtToGDP"]));
 
-  const austerityBn = Math.round((austerity / 100) * REAL_AUSTERITY_BILLIONS);
-  const qeBn = Math.round((qe / 100) * REAL_QE_BILLIONS);
+  const austerityBn = Math.round((austerity / 100) * REAL_AUSTERITY_BN);
+  const qeBn = Math.round((qe / 100) * REAL_QE_BN);
 
-  const chartData = useMemo(
-    () => computeEconomics(austerity, qe, isKeynesian),
-    [austerity, qe, isKeynesian]
-  );
+  const data = useMemo(() => computeEconomics(austerity, qe, isKeynesian), [austerity, qe, isKeynesian]);
+  const last = data[data.length - 1];
+  const avgGrowth = data.reduce((s, d) => s + d.gdpGrowth, 0) / data.length;
+  const ev = useMemo(() => getEvaluation(austerity, qe, isKeynesian, data), [austerity, qe, isKeynesian, data]);
+  const cons = useMemo(() => getConsequences(austerity, qe, isKeynesian, data), [austerity, qe, isKeynesian, data]);
 
-  const finalMetrics = chartData[chartData.length - 1];
-  const avgGrowth = chartData.reduce((s, d) => s + d.gdpGrowth, 0) / chartData.length;
-  const evaluation = useMemo(
-    () => getPolicyEvaluation(austerity, qe, isKeynesian, chartData),
-    [austerity, qe, isKeynesian, chartData]
-  );
-  const consequences = useMemo(
-    () => getConsequences(austerity, qe, isKeynesian, chartData),
-    [austerity, qe, isKeynesian, chartData]
-  );
-
-  const toggleLine = (key) => {
-    setActiveLines((prev) => {
-      const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
-      return next;
-    });
-  };
-
-  const toneColors = {
-    critical: "#C0392B",
-    mixed: "#E67E22",
-    optimistic: "#27AE60",
-    positive: "#27AE60",
-    cautious: "#E67E22",
-    neutral: COLORS.inkMuted,
-  };
-
-  const toneLabels = {
-    critical: "HIGH RISK",
-    mixed: "TRADE-OFFS",
-    optimistic: "CONSTRUCTIVE",
-    positive: "FAVOURABLE",
-    cautious: "CAUTIOUS",
-    neutral: "BALANCED",
-  };
+  const toggleLine = (key) =>
+    setActiveLines((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
 
   return (
     <>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: ${COLORS.salmon}; }
-        .sim-container {
-          min-height: 100vh;
-          background: ${COLORS.salmon};
-          font-family: 'IBM Plex Mono', monospace;
-          color: ${COLORS.ink};
-          padding: 0;
-        }
-        .header-band {
-          background: ${COLORS.ink};
-          color: #fff;
-          padding: 24px 32px 20px;
-          border-bottom: 3px solid ${COLORS.gold};
-        }
-        .main-content {
-          max-width: 1200px;
-          margin: 0 auto;
-          padding: 28px 24px 60px;
-        }
-        .grid-2 {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 20px;
-        }
-        .grid-3 {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 16px;
-        }
-        .grid-6 {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 12px;
-        }
-        .slider-track {
-          --slider-thumb: ${COLORS.ftBlue};
-          --slider-range: ${COLORS.ftBlue};
-        }
-        .consequence-item {
-          display: flex;
-          gap: 12px;
-          padding: 12px 0;
-          border-bottom: 1px solid ${COLORS.border};
-        }
-        .consequence-item:last-child { border-bottom: none; }
-        @media (max-width: 900px) {
-          .grid-2 { grid-template-columns: 1fr; }
-          .grid-3 { grid-template-columns: 1fr 1fr; }
-          .grid-6 { grid-template-columns: 1fr 1fr; }
-        }
-        @media (max-width: 600px) {
-          .grid-3 { grid-template-columns: 1fr; }
-          .grid-6 { grid-template-columns: 1fr; }
-          .main-content { padding: 16px 14px 48px; }
-          .header-band { padding: 18px 16px 16px; }
-        }
-        .recharts-legend-item { cursor: pointer; }
+        html, body, #root { background: ${C.salmon}; min-height: 100vh; }
+        .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+        .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .g6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+        @media (max-width: 860px) { .g2 { grid-template-columns: 1fr; } .g3 { grid-template-columns: 1fr 1fr; } .g6 { grid-template-columns: 1fr 1fr; } }
+        @media (max-width: 540px) { .g3,.g6 { grid-template-columns: 1fr; } }
+        .line-btn { cursor: pointer; transition: all 0.15s ease; }
+        .line-btn:hover { opacity: 0.8; }
+        .con-row { display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid ${C.border}; }
+        .con-row:last-child { border-bottom: none; }
       `}</style>
 
-      <div className="sim-container">
-        {/* ── Header ── */}
-        <div className="header-band">
-          <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-              <div>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.gold, letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 6 }}>
-                  Interactive Policy Analysis · UK Economy 2010–2020
-                </p>
-                <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(22px, 4vw, 36px)", fontWeight: 700, color: "#fff", lineHeight: 1.15, marginBottom: 8 }}>
-                  UK Post-GFC Policy Simulator
-                </h1>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "#C0B0A0", lineHeight: 1.6, maxWidth: 620 }}>
-                  Explore the trade-offs of austerity and stimulus in the wake of the 2008 financial crisis. You are the Chancellor — set the levers and observe the consequences.
-                </p>
+      <div style={{ minHeight: "100vh", background: C.salmon, fontFamily: "'IBM Plex Mono', monospace", color: C.ink }}>
+
+        {/* ─ Header ─ */}
+        <div style={{ background: C.ink, borderBottom: `3px solid ${C.gold}` }}>
+          <div style={{ maxWidth: 1160, margin: "0 auto", padding: "22px 24px 20px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.gold, letterSpacing: "0.14em", textTransform: "uppercase", marginBottom: 7 }}>
+                Interactive Policy Analysis · UK Economy 2010–2020
+              </p>
+              <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(20px, 3.5vw, 34px)", fontWeight: 700, color: "#fff", lineHeight: 1.15, marginBottom: 8 }}>
+                UK Post-GFC Policy Simulator
+              </h1>
+              <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "#B0A090", lineHeight: 1.65, maxWidth: 600 }}>
+                Explore the trade-offs of austerity and stimulus in the wake of the 2008 financial crisis. You are the Chancellor — set the levers and observe the consequences.
+              </p>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ display: "inline-block", background: `${ev.color}25`, color: ev.color, border: `1px solid ${ev.color}50`, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, letterSpacing: "0.1em", padding: "3px 10px", borderRadius: 2, marginBottom: 8 }}>
+                {ev.label}
               </div>
-              <div style={{ textAlign: "right" }}>
-                <Badge style={{ background: toneColors[evaluation.tone] + "25", color: toneColors[evaluation.tone], border: `1px solid ${toneColors[evaluation.tone]}50`, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, letterSpacing: "0.1em" }}>
-                  {toneLabels[evaluation.tone]}
-                </Badge>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#808080", marginTop: 8 }}>
-                  10yr avg. growth
-                </p>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 700, color: avgGrowth > 2 ? COLORS.green : avgGrowth > 1 ? COLORS.gold : COLORS.red }}>
-                  {avgGrowth.toFixed(2)}%
-                </p>
-              </div>
+              <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#807060" }}>10-yr avg. growth</p>
+              <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 24, fontWeight: 700, color: avgGrowth > 2 ? C.green : avgGrowth > 1 ? C.gold : C.red, lineHeight: 1.1 }}>
+                {avgGrowth.toFixed(2)}%
+              </p>
             </div>
           </div>
         </div>
 
-        <div className="main-content">
+        <div style={{ maxWidth: 1160, margin: "0 auto", padding: "26px 24px 60px" }}>
 
-          {/* ── Policy Controls ── */}
-          <section style={{ marginBottom: 28 }}>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 16 }}>
-              Policy Levers
-            </h2>
-            <div className="grid-2">
+          {/* ─ Levers ─ */}
+          <section style={{ marginBottom: 26 }}>
+            <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 14 }}>Policy Levers</p>
+            <div className="g2">
 
               {/* Austerity */}
-              <Card style={{ background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4 }}>
-                <CardContent style={{ padding: "20px 24px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-                    <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: COLORS.ink }}>
-                      Austerity Intensity
-                    </p>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 700, color: COLORS.ftBlue }}>
-                      £{austerityBn}bn
-                    </span>
-                  </div>
-                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted, marginBottom: 14 }}>
-                    Real Osborne target: £100bn cuts · Slider: 0 = no cuts, 100 = max
+              <Card style={{ padding: "18px 22px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 3 }}>
+                  <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.ink }}>Austerity Intensity</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 700, color: C.ftBlue }}>£{austerityBn}bn</p>
+                </div>
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, marginBottom: 14 }}>
+                  Osborne 2010 target: £100bn · 0 = no cuts, 100 = maximum austerity
+                </p>
+                <CustomSlider value={austerity} onChange={setAusterity} accentColor={C.ftBlue} />
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted }}>
+                  <span>No cuts</span><span>Maximum austerity</span>
+                </div>
+                <div style={{ marginTop: 12, padding: "7px 11px", background: `${C.ftBlue}0E`, border: `1px solid ${C.ftBlue}22`, borderRadius: 3 }}>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.ftBlue }}>
+                    {austerity > 70 ? "↳ Resembles Osborne 2010 emergency budget" : austerity > 40 ? "↳ Moderate consolidation path" : austerity > 15 ? "↳ Gradual consolidation" : "↳ Structural deficit left largely intact"}
                   </p>
-                  <div className="slider-track">
-                    <Slider
-                      value={[austerity]}
-                      onValueChange={([v]) => setAusterity(v)}
-                      min={0}
-                      max={100}
-                      step={1}
-                      style={{ "--slider-thumb": COLORS.ftBlue, "--slider-range": COLORS.ftBlue }}
-                    />
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted }}>No cuts</span>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted }}>Maximum austerity</span>
-                  </div>
-                  <div style={{ marginTop: 12, padding: "8px 12px", background: `${COLORS.ftBlue}10`, border: `1px solid ${COLORS.ftBlue}25`, borderRadius: 3 }}>
-                    <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.ftBlue }}>
-                      {austerity > 70 ? "📍 Resembles Osborne 2010 'emergency budget'" : austerity > 40 ? "📍 Moderate consolidation path" : austerity > 15 ? "📍 Gradual consolidation" : "📍 Structural deficit left largely intact"}
-                    </p>
-                  </div>
-                </CardContent>
+                </div>
               </Card>
 
               {/* QE */}
-              <Card style={{ background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4 }}>
-                <CardContent style={{ padding: "20px 24px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-                    <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: COLORS.ink }}>
-                      Quantitative Easing Scale
-                    </p>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 700, color: COLORS.gold }}>
-                      £{qeBn}bn
-                    </span>
-                  </div>
-                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted, marginBottom: 14 }}>
-                    BoE actual: £445bn by 2013 · Asset purchase programme
+              <Card style={{ padding: "18px 22px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 3 }}>
+                  <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.ink }}>Quantitative Easing Scale</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 700, color: C.gold }}>£{qeBn}bn</p>
+                </div>
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, marginBottom: 14 }}>
+                  BoE actual: £445bn by 2013 · 0 = no QE, 100 = maximum accommodation
+                </p>
+                <CustomSlider value={qe} onChange={setQe} accentColor={C.gold} />
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted }}>
+                  <span>No QE</span><span>Maximum QE</span>
+                </div>
+                <div style={{ marginTop: 12, padding: "7px 11px", background: `${C.gold}12`, border: `1px solid ${C.gold}35`, borderRadius: 3 }}>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8B6914" }}>
+                    {qe > 70 ? "↳ Above BoE historical QE — ultra-aggressive easing" : qe > 45 ? "↳ Approximates BoE 2009–2013 programme" : qe > 20 ? "↳ Moderate monetary accommodation" : "↳ Conventional monetary policy only"}
                   </p>
-                  <Slider
-                    value={[qe]}
-                    onValueChange={([v]) => setQe(v)}
-                    min={0}
-                    max={100}
-                    step={1}
-                  />
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted }}>No QE</span>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted }}>Maximum QE</span>
-                  </div>
-                  <div style={{ marginTop: 12, padding: "8px 12px", background: `${COLORS.gold}18`, border: `1px solid ${COLORS.gold}40`, borderRadius: 3 }}>
-                    <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8B6914" }}>
-                      {qe > 70 ? "📍 Above BoE historical QE — aggressive easing" : qe > 45 ? "📍 Approximates BoE 2009–2013 programme" : qe > 20 ? "📍 Moderate monetary accommodation" : "📍 Conventional monetary policy only"}
-                    </p>
-                  </div>
-                </CardContent>
+                </div>
               </Card>
             </div>
 
-            {/* Keynesian Toggle */}
-            <div style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 14, padding: "14px 20px", background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4 }}>
-              <Switch
-                checked={isKeynesian}
-                onCheckedChange={setIsKeynesian}
-                id="keynesian-toggle"
-              />
-              <label htmlFor="keynesian-toggle" style={{ cursor: "pointer" }}>
-                <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: COLORS.ink }}>
+            {/* Regime toggle */}
+            <Card style={{ padding: "14px 20px", marginTop: 14, display: "flex", alignItems: "center", gap: 14 }}>
+              <ToggleSwitch checked={isKeynesian} onChange={setIsKeynesian} id="regime" />
+              <label htmlFor="regime" style={{ cursor: "pointer", flex: 1 }}>
+                <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.ink }}>
                   Policy Regime:{" "}
-                  <span style={{ color: isKeynesian ? COLORS.green : COLORS.ftBlue }}>
+                  <span style={{ color: isKeynesian ? C.green : C.ftBlue }}>
                     {isKeynesian ? "Keynesian Stimulus Path" : "Austerity Consolidation Path"}
                   </span>
-                </span>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted, marginTop: 2 }}>
+                </p>
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, marginTop: 2 }}>
                   {isKeynesian
-                    ? "Higher fiscal multipliers · Demand-led recovery · Counter-cyclical spending"
-                    : "Supply-side orientation · Crowding-out avoided · Fiscal credibility signal"}
+                    ? "Higher fiscal multipliers · Demand-led recovery · Counter-cyclical public spending"
+                    : "Supply-side orientation · Fiscal credibility signal · Private investment crowding-in"}
                 </p>
               </label>
+            </Card>
+          </section>
+
+          <hr style={{ border: "none", borderTop: `1px solid ${C.border}`, marginBottom: 26 }} />
+
+          {/* ─ Metric Cards ─ */}
+          <section style={{ marginBottom: 26 }}>
+            <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 14 }}>2020 Projections</p>
+            <div className="g6">
+              <MetricCard icon="📉" label="Debt-to-GDP"    value={last.debtToGDP.toFixed(1)} unit="%" delta={last.debtToGDP - BASELINE.debtToGDP} baseline={`2010: ${BASELINE.debtToGDP}%`} />
+              <MetricCard icon="📈" label="Avg. GDP Growth" value={avgGrowth.toFixed(2)}      unit="%" delta={avgGrowth - BASELINE.gdpGrowth}   baseline={`2010 rate: ${BASELINE.gdpGrowth}%`} />
+              <MetricCard icon="🏛️" label="Gov. Spending"  value={last.govSpending.toFixed(1)} unit="% GDP" delta={last.govSpending - BASELINE.govSpending} baseline={`2010: ${BASELINE.govSpending}%`} />
+              <MetricCard icon="💰" label="Tax Revenue"    value={last.taxRevenue.toFixed(1)}  unit="% GDP" delta={last.taxRevenue - BASELINE.taxRevenue}   baseline={`2010: ${BASELINE.taxRevenue}%`} />
+              <MetricCard icon="👷" label="Unemployment"   value={last.unemployment.toFixed(1)} unit="%" delta={last.unemployment - BASELINE.unemployment} baseline={`2010: ${BASELINE.unemployment}%`} />
+              <MetricCard icon="📊" label="Inflation"      value={last.inflation.toFixed(2)}    unit="%" delta={last.inflation - BASELINE.inflation}   baseline={`BoE target: 2% · 2010: ${BASELINE.inflation}%`} />
             </div>
           </section>
 
-          <Separator style={{ background: COLORS.border, marginBottom: 28 }} />
+          <hr style={{ border: "none", borderTop: `1px solid ${C.border}`, marginBottom: 26 }} />
 
-          {/* ── Metric Cards ── */}
-          <section style={{ marginBottom: 28 }}>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 16 }}>
-              2020 Projections
-            </h2>
-            <div className="grid-6">
-              <MetricCard
-                icon="📉"
-                label="Debt-to-GDP"
-                value={finalMetrics.debtToGDP.toFixed(1)}
-                unit="%"
-                delta={finalMetrics.debtToGDP - BASELINE_2010.debtToGDP}
-                context={`2010 baseline: ${BASELINE_2010.debtToGDP}%`}
-              />
-              <MetricCard
-                icon="📈"
-                label="Avg. GDP Growth"
-                value={avgGrowth.toFixed(2)}
-                unit="%"
-                delta={avgGrowth - BASELINE_2010.gdpGrowth}
-                context={`10yr average · 2010 rate: ${BASELINE_2010.gdpGrowth}%`}
-              />
-              <MetricCard
-                icon="🏛️"
-                label="Gov. Spending"
-                value={finalMetrics.govSpending.toFixed(1)}
-                unit="% GDP"
-                delta={finalMetrics.govSpending - BASELINE_2010.govSpending}
-                context={`2010 baseline: ${BASELINE_2010.govSpending}%`}
-              />
-              <MetricCard
-                icon="💰"
-                label="Tax Revenue"
-                value={finalMetrics.taxRevenue.toFixed(1)}
-                unit="% GDP"
-                delta={finalMetrics.taxRevenue - BASELINE_2010.taxRevenue}
-                context={`2010 baseline: ${BASELINE_2010.taxRevenue}%`}
-              />
-              <MetricCard
-                icon="👷"
-                label="Unemployment"
-                value={finalMetrics.unemployment.toFixed(1)}
-                unit="%"
-                delta={finalMetrics.unemployment - BASELINE_2010.unemployment}
-                context={`2010 baseline: ${BASELINE_2010.unemployment}%`}
-              />
-              <MetricCard
-                icon="📊"
-                label="Inflation"
-                value={finalMetrics.inflation.toFixed(2)}
-                unit="%"
-                delta={finalMetrics.inflation - BASELINE_2010.inflation}
-                context={`BoE target: 2.0% · 2010: ${BASELINE_2010.inflation}%`}
-              />
-            </div>
-          </section>
-
-          <Separator style={{ background: COLORS.border, marginBottom: 28 }} />
-
-          {/* ── Chart ── */}
-          <section style={{ marginBottom: 28 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em" }}>
-                10-Year Economic Trajectory (2010–2020)
-              </h2>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {CHART_LINES.map((line) => (
+          {/* ─ Chart ─ */}
+          <section style={{ marginBottom: 26 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+              <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em" }}>
+                10-Year Economic Trajectory
+              </p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {LINES.map((l) => (
                   <button
-                    key={line.key}
-                    onClick={() => toggleLine(line.key)}
-                    style={{
-                      fontFamily: "'IBM Plex Mono', monospace",
-                      fontSize: 10,
-                      padding: "3px 10px",
-                      borderRadius: 2,
-                      border: `1px solid ${line.color}`,
-                      background: activeLines.has(line.key) ? line.color : "transparent",
-                      color: activeLines.has(line.key) ? "#fff" : line.color,
-                      cursor: "pointer",
-                      transition: "all 0.15s",
-                    }}
+                    key={l.key}
+                    className="line-btn"
+                    onClick={() => toggleLine(l.key)}
+                    style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, padding: "3px 10px", borderRadius: 2, border: `1px solid ${l.color}`, background: activeLines.has(l.key) ? l.color : "transparent", color: activeLines.has(l.key) ? "#fff" : l.color, cursor: "pointer" }}
                   >
-                    {line.name}
+                    {l.name}
                   </button>
                 ))}
               </div>
             </div>
-            <Card style={{ background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4 }}>
-              <CardContent style={{ padding: "24px 8px 8px" }}>
-                <ResponsiveContainer width="100%" height={340}>
-                  <LineChart data={chartData} margin={{ top: 8, right: 40, left: 0, bottom: 8 }}>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke={`${COLORS.border}`}
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="year"
-                      tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, fill: COLORS.inkMuted }}
-                      tickLine={false}
-                      axisLine={{ stroke: COLORS.border }}
-                    />
-                    <YAxis
-                      yAxisId="left"
-                      domain={[-3, 15]}
-                      tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: COLORS.inkMuted }}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(v) => `${v}%`}
-                      width={38}
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      domain={[30, 130]}
-                      tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: COLORS.inkMuted }}
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(v) => `${v}%`}
-                      width={38}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    <ReferenceLine yAxisId="left" y={0} stroke={COLORS.border} strokeDasharray="4 4" />
-                    <ReferenceLine yAxisId="left" y={2} stroke={COLORS.gold} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: "BoE 2%", position: "insideTopLeft", fontSize: 9, fill: COLORS.gold, fontFamily: "'IBM Plex Mono', monospace" }} />
-                    {CHART_LINES.map((line) =>
-                      activeLines.has(line.key) ? (
-                        <Line
-                          key={line.key}
-                          yAxisId={line.yAxis}
-                          type="monotone"
-                          dataKey={line.key}
-                          name={line.name}
-                          stroke={line.color}
-                          strokeWidth={2}
-                          dot={{ r: 3, fill: line.color, strokeWidth: 0 }}
-                          activeDot={{ r: 5 }}
-                          animationDuration={400}
-                        />
-                      ) : null
-                    )}
-                  </LineChart>
-                </ResponsiveContainer>
-                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted, textAlign: "center", marginTop: 4 }}>
-                  Left axis: GDP growth / Unemployment / Inflation (%) · Right axis: Debt-to-GDP / Gov. Spending (% of GDP)
-                </p>
-              </CardContent>
+            <Card style={{ padding: "20px 6px 10px" }}>
+              <ResponsiveContainer width="100%" height={320}>
+                <LineChart data={data} margin={{ top: 6, right: 36, left: 0, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+                  <XAxis dataKey="year" tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, fill: C.inkMuted }} tickLine={false} axisLine={{ stroke: C.border }} />
+                  <YAxis yAxisId="L" domain={[-3, 15]} tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: C.inkMuted }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} width={34} />
+                  <YAxis yAxisId="R" orientation="right" domain={[30, 130]} tick={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fill: C.inkMuted }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} width={36} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <ReferenceLine yAxisId="L" y={0} stroke={C.border} strokeDasharray="4 4" />
+                  <ReferenceLine yAxisId="L" y={2} stroke={C.gold} strokeDasharray="4 4" strokeOpacity={0.5}
+                    label={{ value: "BoE 2%", position: "insideTopLeft", fontSize: 9, fill: C.gold, fontFamily: "'IBM Plex Mono', monospace" }} />
+                  {LINES.map((l) => activeLines.has(l.key) ? (
+                    <Line key={l.key} yAxisId={l.axis} type="monotone" dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={2}
+                      dot={{ r: 3, fill: l.color, strokeWidth: 0 }} activeDot={{ r: 5 }} animationDuration={350} />
+                  ) : null)}
+                </LineChart>
+              </ResponsiveContainer>
+              <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, textAlign: "center", marginTop: 6, padding: "0 10px" }}>
+                Left axis: GDP growth / Unemployment / Inflation (%) · Right axis: Debt/GDP / Gov. Spending (% of GDP)
+              </p>
             </Card>
           </section>
 
-          <Separator style={{ background: COLORS.border, marginBottom: 28 }} />
+          <hr style={{ border: "none", borderTop: `1px solid ${C.border}`, marginBottom: 26 }} />
 
-          {/* ── Policy Evaluation ── */}
-          <div className="grid-2" style={{ marginBottom: 28 }}>
+          {/* ─ Evaluation + Consequences ─ */}
+          <div className="g2" style={{ marginBottom: 26 }}>
 
             <section>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em" }}>
-                  Policy Evaluation
-                </h2>
-                <Badge style={{ background: toneColors[evaluation.tone] + "20", color: toneColors[evaluation.tone], border: `1px solid ${toneColors[evaluation.tone]}40`, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10 }}>
-                  {toneLabels[evaluation.tone]}
-                </Badge>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+                <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em" }}>Policy Evaluation</p>
+                <span style={{ background: `${ev.color}20`, color: ev.color, border: `1px solid ${ev.color}40`, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, padding: "2px 8px", borderRadius: 2 }}>{ev.label}</span>
               </div>
-              <Card style={{ background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4, height: "calc(100% - 44px)" }}>
-                <CardContent style={{ padding: "20px 22px" }}>
-                  <p
-                    style={{
-                      fontFamily: "'IBM Plex Mono', monospace",
-                      fontSize: 12,
-                      color: COLORS.inkLight,
-                      lineHeight: 1.75,
-                      marginBottom: 16,
-                    }}
-                  >
-                    {evaluation.context}
+              <Card style={{ padding: "18px 20px", height: "calc(100% - 42px)" }}>
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: C.inkLight, lineHeight: 1.78, marginBottom: 16 }}>
+                  {ev.context}
+                </p>
+                <div style={{ borderLeft: `3px solid ${ev.color}`, paddingLeft: 14 }}>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: C.ink, lineHeight: 1.78, fontStyle: "italic" }}>
+                    {ev.verdict}
                   </p>
-                  <div style={{ borderLeft: `3px solid ${toneColors[evaluation.tone]}`, paddingLeft: 14 }}>
-                    <p
-                      style={{
-                        fontFamily: "'IBM Plex Mono', monospace",
-                        fontSize: 12,
-                        color: COLORS.ink,
-                        lineHeight: 1.75,
-                        fontStyle: "italic",
-                      }}
-                    >
-                      {evaluation.verdict}
-                    </p>
-                  </div>
-                </CardContent>
+                </div>
               </Card>
             </section>
 
-            {/* ── Consequences ── */}
             <section>
-              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 16 }}>
-                Long-Term Consequences
-              </h2>
-              <Card style={{ background: COLORS.cardBg, border: `1px solid ${COLORS.border}`, borderRadius: 4, height: "calc(100% - 44px)" }}>
-                <CardContent style={{ padding: "12px 20px" }}>
-                  {consequences.map((c, i) => (
-                    <div key={i} className="consequence-item">
-                      <span style={{ fontSize: 18, flexShrink: 0 }}>{c.icon}</span>
-                      <div>
-                        <p
-                          style={{
-                            fontFamily: "'Playfair Display', serif",
-                            fontSize: 13,
-                            fontWeight: 600,
-                            color:
-                              c.severity === "high"
-                                ? COLORS.red
-                                : c.severity === "positive"
-                                ? COLORS.green
-                                : COLORS.ink,
-                            marginBottom: 3,
-                          }}
-                        >
-                          {c.label}
-                        </p>
-                        <p
-                          style={{
-                            fontFamily: "'IBM Plex Mono', monospace",
-                            fontSize: 10,
-                            color: COLORS.inkMuted,
-                            lineHeight: 1.6,
-                          }}
-                        >
-                          {c.detail}
-                        </p>
-                      </div>
+              <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 14 }}>Long-Term Consequences</p>
+              <Card style={{ padding: "8px 18px", height: "calc(100% - 42px)" }}>
+                {cons.length === 0 && (
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: C.inkMuted, padding: "14px 0" }}>
+                    Adjust levers to see consequence projections.
+                  </p>
+                )}
+                {cons.map((c, i) => (
+                  <div key={i} className="con-row">
+                    <span style={{ fontSize: 17, flexShrink: 0 }}>{c.icon}</span>
+                    <div>
+                      <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 13, fontWeight: 600, color: c.severity === "positive" ? C.green : c.severity === "high" ? C.red : C.ink, marginBottom: 3 }}>
+                        {c.label}
+                      </p>
+                      <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, lineHeight: 1.65 }}>
+                        {c.detail}
+                      </p>
                     </div>
-                  ))}
-                  {consequences.length === 0 && (
-                    <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: COLORS.inkMuted, padding: "12px 0" }}>
-                      Adjust policy levers to see consequence projections.
-                    </p>
-                  )}
-                </CardContent>
+                  </div>
+                ))}
               </Card>
             </section>
           </div>
 
-          {/* ── Data Summary Strip ── */}
-          <Card style={{ background: `${COLORS.ink}08`, border: `1px solid ${COLORS.border}`, borderRadius: 4, marginBottom: 28 }}>
-            <CardContent style={{ padding: "16px 20px" }}>
-              <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 12, fontWeight: 600, color: COLORS.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
-                Policy Summary
-              </p>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px 24px" }}>
-                {[
-                  ["Fiscal cuts", `£${austerityBn}bn (${austerity}%)`],
-                  ["QE programme", `£${qeBn}bn (${qe}%)`],
-                  ["Policy regime", isKeynesian ? "Keynesian" : "Consolidation"],
-                  ["Deficit (2020)", `${(finalMetrics.govSpending - finalMetrics.taxRevenue).toFixed(1)}% GDP`],
-                  ["GDP level (2020)", `${(chartData[chartData.length - 1].gdpLevel - 100).toFixed(1)}% above 2010`],
-                  ["Fiscal credibility", austerity > 50 ? "High" : austerity > 25 ? "Moderate" : "Low — markets watchful"],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted }}>{k}</span>
-                    <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, fontWeight: 600, color: COLORS.ink }}>{v}</p>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
+          {/* ─ Summary strip ─ */}
+          <Card style={{ padding: "16px 20px", marginBottom: 26, background: `${C.ink}06` }}>
+            <p style={{ fontFamily: "'Playfair Display', serif", fontSize: 12, fontWeight: 600, color: C.inkMuted, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>Policy Summary</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "8px 24px" }}>
+              {[
+                ["Fiscal cuts", `£${austerityBn}bn (${austerity}%)`],
+                ["QE programme", `£${qeBn}bn (${qe}%)`],
+                ["Policy regime", isKeynesian ? "Keynesian" : "Consolidation"],
+                ["Deficit 2020", `${(last.govSpending - last.taxRevenue).toFixed(1)}% GDP`],
+                ["GDP level 2020", `+${(last.gdpLevel - 100).toFixed(1)}% vs 2010`],
+                ["Fiscal credibility", austerity > 50 ? "High" : austerity > 25 ? "Moderate" : "Low"],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted }}>{k}</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, fontWeight: 600, color: C.ink }}>{v}</p>
+                </div>
+              ))}
+            </div>
           </Card>
 
-          {/* ── Footer ── */}
-          <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 16 }}>
-            <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: COLORS.inkMuted, lineHeight: 1.7 }}>
+          {/* ─ Footer ─ */}
+          <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 14 }}>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: C.inkMuted, lineHeight: 1.7 }}>
               <strong>Model is illustrative and based on simplified macroeconomic relationships. Not a forecast.</strong>{" "}
-              Starting conditions from 2010 UK National Statistics / OBR. Economic relationships informed by Blanchard & Leigh (2013), IMF Fiscal Monitor, HM Treasury Green Book multiplier estimates, and Bank of England QE research. Fiscal multipliers, hysteresis effects, and monetary transmission channels are simplified for clarity.
+              Starting conditions from 2010 UK National Statistics / OBR. Economic relationships informed by Blanchard &amp; Leigh (2013), IMF Fiscal Monitor, HM Treasury Green Book multiplier estimates, and Bank of England QE research. Fiscal multipliers, hysteresis effects, and monetary transmission channels are simplified for clarity.
             </p>
-            <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: `${COLORS.inkMuted}80`, marginTop: 6 }}>
-              UK Post-GFC Policy Simulator · Educational use only · Built with React + Recharts + shadcn/ui
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: `${C.inkMuted}70`, marginTop: 5 }}>
+              UK Post-GFC Policy Simulator · Educational use only · Built with React + Recharts
             </p>
           </div>
 
